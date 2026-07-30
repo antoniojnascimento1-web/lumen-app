@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Lumen — Assistente de Voz</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0e1013">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0e1013;
+    --surface: #171a1f;
+    --surface-2: #20242b;
+    --border: #2a2f38;
+    --text: #eef0f3;
+    --text-muted: #8b93a1;
+    --amber: #e8a33d;
+    --amber-dim: #6b5227;
+    --teal: #3ddbd9;
+    --teal-dim: #1f4d4c;
+    --danger: #e05d5d;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-body: 'Inter', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:
+      radial-gradient(ellipse 900px 500px at 50% -10%, #1a1f26 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    overflow-x:hidden;
+  }
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-family: var(--font-display);
+    font-weight:600;
+    font-size: 1.15rem;
+    letter-spacing: 0.02em;
+  }
+  .brand-mark{
+    width:10px; height:10px; border-radius:50%;
+    background: var(--amber);
+    box-shadow: 0 0 12px 2px var(--amber);
+  }
+  .status-pill{
+    display:flex; align-items:center; gap:8px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--surface);
+  }
+  .status-dot{ width:7px; height:7px; border-radius:50%; background:var(--danger); flex-shrink:0; }
+  .status-dot.ok{ background:#4bd68c; box-shadow:0 0 6px #4bd68c; }
+
+  .icon-btn{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    width:38px; height:38px;
+    border-radius:10px;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    transition: all .15s ease;
+  }
+  .icon-btn:hover{ color: var(--text); border-color:#3a4049; }
+
+  .topbar-right{ display:flex; align-items:center; gap:10px; }
+
+  /* ---------- main stage ---------- */
+  main{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    padding: 24px 16px 8px;
+    position:relative;
+  }
+
+  .stage{
+    position:relative;
+    width: 240px; height:240px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .ring{
+    position:absolute;
+    border-radius:50%;
+    border: 1px solid var(--border);
+    opacity:0;
+  }
+  .ring.r1{ width:100%; height:100%; }
+  .ring.r2{ width:78%; height:78%; }
+  .ring.r3{ width:56%; height:56%; }
+
+  .mic-btn{
+    position:relative;
+    z-index:2;
+    width: 118px; height:118px;
+    border-radius:50%;
+    background: linear-gradient(160deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--border);
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    color: var(--text);
+    transition: transform .15s ease, box-shadow .2s ease, border-color .2s ease;
+    box-shadow: 0 0 0 0 rgba(232,163,61,0);
+  }
+  .mic-btn:hover{ transform: scale(1.03); }
+  .mic-btn:active{ transform: scale(0.97); }
+  .mic-btn svg{ width:38px; height:38px; }
+
+  /* idle */
+  .stage[data-state="idle"] .ring{ opacity:0; }
+
+  /* passive — modo mãos-livres, aguardando palavra de ativação */
+  .stage[data-state="passive"] .ring.r1{
+    opacity:0.28; border-color: var(--teal-dim);
+    animation: pulse 3.2s ease-out infinite;
+  }
+  .stage[data-state="passive"] .mic-btn{ border-color: var(--teal-dim); }
+
+  /* listening — teal pulse rings expanding */
+  .stage[data-state="listening"] .ring{ border-color: var(--teal); opacity:0.55; animation: pulse 2.2s ease-out infinite; }
+  .stage[data-state="listening"] .ring.r2{ animation-delay: .3s; }
+  .stage[data-state="listening"] .ring.r3{ animation-delay: .6s; }
+  .stage[data-state="listening"] .mic-btn{ border-color: var(--teal); box-shadow: 0 0 24px -4px var(--teal); }
+
+  /* thinking — slow rotating dashed ring, amber */
+  .stage[data-state="thinking"] .ring.r1{
+    opacity:1; border: 2px dashed var(--amber-dim); border-top-color: var(--amber);
+    animation: spin 1.6s linear infinite;
+  }
+  .stage[data-state="thinking"] .mic-btn{ border-color: var(--amber-dim); }
+
+  /* speaking — amber pulse, faster */
+  .stage[data-state="speaking"] .ring{ border-color: var(--amber); opacity:0.6; animation: pulse 1.1s ease-out infinite; }
+  .stage[data-state="speaking"] .ring.r2{ animation-delay: .15s; }
+  .stage[data-state="speaking"] .ring.r3{ animation-delay: .3s; }
+  .stage[data-state="speaking"] .mic-btn{ border-color: var(--amber); box-shadow: 0 0 26px -4px var(--amber); }
+
+  @keyframes pulse{
+    0%{ transform: scale(0.72); opacity:0.6; }
+    100%{ transform: scale(1.08); opacity:0; }
+  }
+  @keyframes spin{
+    from{ transform: rotate(0deg); }
+    to{ transform: rotate(360deg); }
+  }
+
+  .state-label{
+    margin-top: 22px;
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    color: var(--text-muted);
+    letter-spacing:0.02em;
+    min-height: 1.4em;
+    text-align:center;
+  }
+  .state-label.active{ color: var(--text); }
+
+  /* ---------- text input fallback ---------- */
+  .type-row{
+    width:100%;
+    max-width: 620px;
+    margin: 22px auto 0;
+    display:flex;
+    gap:8px;
+    padding: 0 4px;
+  }
+  .type-row input{
+    flex:1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 14px;
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    outline:none;
+  }
+  .type-row input:focus{ border-color: #454c58; }
+  .type-row button{
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 0 16px;
+    cursor:pointer;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+  }
+  .type-row button:hover{ border-color:#454c58; }
+
+  /* ---------- transcript log ---------- */
+  .log-wrap{
+    width:100%;
+    max-width: 680px;
+    margin: 26px auto 0;
+    flex-shrink:0;
+  }
+  .log{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    height: 240px;
+    overflow-y:auto;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height:1.55;
+  }
+  .log::-webkit-scrollbar{ width:8px; }
+  .log::-webkit-scrollbar-thumb{ background: var(--border); border-radius:8px; }
+  .log-empty{ color: var(--text-muted); font-family: var(--font-body); font-size:0.85rem; padding: 6px 2px; }
+
+  .log-line{ margin-bottom:10px; }
+  .log-line .tag{ font-weight:600; margin-right:8px; }
+  .log-line.user .tag{ color: var(--teal); }
+  .log-line.assistant .tag{ color: var(--amber); }
+  .log-line.action{ color: var(--text-muted); padding-left:18px; }
+  .log-line.error .tag{ color: var(--danger); }
+  .log-line .ts{ color:#565d68; margin-right:8px; }
+
+  /* ---------- settings modal ---------- */
+  .overlay{
+    position:fixed; inset:0;
+    background: rgba(6,7,9,0.65);
+    backdrop-filter: blur(2px);
+    display:none;
+    align-items:center; justify-content:center;
+    z-index:50;
+    padding: 20px;
+  }
+  .overlay.open{ display:flex; }
+  .modal{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    width: 100%; max-width: 480px;
+    max-height: 88vh;
+    overflow-y:auto;
+    padding: 24px;
+  }
+  .modal h2{
+    font-family: var(--font-display);
+    font-size:1.15rem;
+    margin: 0 0 4px;
+  }
+  .modal .sub{ color:var(--text-muted); font-size:0.82rem; margin:0 0 20px; line-height:1.5; }
+  .field{ margin-bottom:16px; }
+  .field label{
+    display:block;
+    font-size:0.76rem;
+    color: var(--text-muted);
+    margin-bottom:6px;
+    font-family: var(--font-mono);
+    letter-spacing:0.02em;
+  }
+  .field input, .field select{
+    width:100%;
+    background: var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:9px;
+    padding:10px 12px;
+    color:var(--text);
+    font-family: var(--font-body);
+    font-size:0.88rem;
+    outline:none;
+  }
+  .field input:focus, .field select:focus{ border-color:#454c58; }
+  .field .hint{ font-size:0.72rem; color:#5f6673; margin-top:5px; line-height:1.4; }
+  .field .hint a{ color: var(--teal); }
+
+  .modal-actions{
+    display:flex; gap:10px; margin-top: 22px;
+    flex-wrap:wrap;
+  }
+  .btn{
+    font-family: var(--font-body);
+    font-size:0.85rem;
+    padding: 10px 16px;
+    border-radius:9px;
+    cursor:pointer;
+    border:1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .btn:hover{ border-color:#454c58; }
+  .btn.primary{
+    background: var(--amber);
+    border-color: var(--amber);
+    color: #241a08;
+    font-weight:600;
+  }
+  .btn.primary:hover{ filter:brightness(1.06); }
+  .test-result{ font-size:0.78rem; margin-top:10px; font-family: var(--font-mono); color: var(--text-muted); min-height:1.2em; }
+
+  .section-divider{
+    border:none; border-top:1px solid var(--border);
+    margin: 20px 0;
+  }
+
+  footer{
+    text-align:center;
+    padding: 16px;
+    color: #4b515c;
+    font-size: 0.72rem;
+    font-family: var(--font-mono);
+  }
+
+  @media (max-width: 480px){
+    .stage{ width:200px; height:200px; }
+    .mic-btn{ width:98px; height:98px; }
+    .log{ height: 200px; }
+  }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="brand"><span class="brand-mark"></span> Lumen</div>
+    <div class="topbar-right">
+      <div class="status-pill"><span class="status-dot" id="haStatusDot"></span><span id="haStatusText">Home Assistant desconectado</span></div>
+      <button class="icon-btn" id="settingsBtn" title="Configurações" aria-label="Configurações">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <main>
+    <div class="stage" id="stage" data-state="idle">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="ring r3"></div>
+      <button class="mic-btn" id="micBtn" aria-label="Falar comando">
+        <svg id="micIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="23"/>
+          <line x1="8" y1="23" x2="16" y2="23"/>
+        </svg>
+      </button>
+    </div>
+    <div class="state-label" id="stateLabel">Toque para falar</div>
+
+    <div class="type-row">
+      <input type="text" id="typeInput" placeholder="ou digite um comando, ex: acender a luz da sala" autocomplete="off">
+      <button id="typeSend">Enviar</button>
+    </div>
+
+    <div class="log-wrap">
+      <div class="log" id="log">
+        <div class="log-empty">O histórico da conversa aparece aqui. Configure o Gemini e o Home Assistant no ícone de engrenagem para começar.</div>
+      </div>
+    </div>
+  </main>
+
+  <footer>Lumen roda 100% no seu navegador — nenhuma chave é enviada para servidores próprios.</footer>
+
+  <!-- ---------- settings modal ---------- -->
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2>Configurações</h2>
+      <p class="sub">Tudo fica salvo só neste navegador (localStorage). Você precisa de uma chave grátis do Google AI Studio e, para controlar dispositivos, de um Home Assistant na sua rede (também gratuito).</p>
+
+      <div class="field">
+        <label>CHAVE DA API GEMINI</label>
+        <input type="password" id="geminiKey" placeholder="AIza...">
+        <div class="hint">Gere grátis em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</div>
+      </div>
+
+      <div class="field">
+        <label>MODELO</label>
+        <select id="geminiModel">
+          <option value="gemini-3.6-flash">gemini-3.6-flash (recomendado, grátis)</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (mais rápido/leve)</option>
+        </select>
+      </div>
+
+      <hr class="section-divider">
+
+      <div class="field">
+        <label>URL DO HOME ASSISTANT</label>
+        <input type="text" id="haUrl" placeholder="http://homeassistant.local:8123">
+        <div class="hint">No celular, use o IP local (ex: http://192.168.0.10:8123) — "homeassistant.local" às vezes não resolve fora do Wi-Fi de casa.</div>
+      </div>
+
+      <div class="field">
+        <label>TOKEN DE ACESSO DE LONGA DURAÇÃO</label>
+        <input type="password" id="haToken" placeholder="ey...">
+        <div class="hint">No Home Assistant: clique no seu perfil (canto inferior esquerdo) → aba "Segurança" → "Criar token de acesso de longa duração".</div>
+      </div>
+
+      <hr class="section-divider">
+
+      <div class="field">
+        <label>IDIOMA DO RECONHECIMENTO DE VOZ</label>
+        <select id="langSel">
+          <option value="pt-BR">Português (Brasil)</option>
+          <option value="pt-PT">Português (Portugal)</option>
+          <option value="en-US">English (US)</option>
+          <option value="es-ES">Español</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>VOZ DE RESPOSTA</label>
+        <select id="voiceSel"><option value="">(voz padrão do navegador)</option></select>
+      </div>
+
+      <hr class="section-divider">
+
+      <div class="field" style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div>
+          <label style="margin-bottom:2px;">MODO MÃOS-LIVRES</label>
+          <div class="hint" style="margin-top:0;">Fica sempre ouvindo e responde quando diz a palavra de ativação — sem precisar clicar no microfone.</div>
+        </div>
+        <input type="checkbox" id="handsFreeToggle" style="width:20px; height:20px; flex-shrink:0;">
+      </div>
+
+      <div class="field">
+        <label>PALAVRA DE ATIVAÇÃO</label>
+        <input type="text" id="wakeWord" placeholder="jarvis">
+        <div class="hint">Diga essa palavra antes do comando, ex: "Jarvis, acenda a luz da sala". O navegador precisa continuar aberto e com permissão de microfone concedida.</div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" id="testHaBtn">Testar conexão HA</button>
+        <button class="btn" id="closeModalBtn">Fechar</button>
+        <button class="btn primary" id="saveBtn">Salvar</button>
+      </div>
+      <div class="test-result" id="testResult"></div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const CONFIG_KEY = 'lumenConfig';
+  let config = loadConfig();
+  let entities = [];
+  let recognition = null;
+  let recognizing = false;
+  let availableVoices = [];
+
+  const el = (id) => document.getElementById(id);
+  const stage = el('stage');
+  const stateLabel = el('stateLabel');
+  const micBtn = el('micBtn');
+  const logBox = el('log');
+  const overlay = el('overlay');
+  const haStatusDot = el('haStatusDot');
+  const haStatusText = el('haStatusText');
+
+  function loadConfig(){
+    try{
+      const raw = localStorage.getItem(CONFIG_KEY);
+      return raw ? JSON.parse(raw) : {};
+    }catch(e){ return {}; }
+  }
+  function saveConfigToStorage(){
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  }
+
+  function fillSettingsForm(){
+    el('geminiKey').value = config.geminiKey || '';
+    el('geminiModel').value = config.geminiModel || 'gemini-3.6-flash';
+    el('haUrl').value = config.haUrl || '';
+    el('haToken').value = config.haToken || '';
+    el('langSel').value = config.lang || 'pt-BR';
+    if (config.voiceURI) el('voiceSel').value = config.voiceURI;
+    el('handsFreeToggle').checked = !!config.handsFree;
+    el('wakeWord').value = config.wakeWord || 'jarvis';
+  }
+
+  function openSettings(){ fillSettingsForm(); overlay.classList.add('open'); }
+  function closeSettings(){ overlay.classList.remove('open'); }
+
+  el('settingsBtn').addEventListener('click', openSettings);
+  el('closeModalBtn').addEventListener('click', closeSettings);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSettings(); });
+
+  el('saveBtn').addEventListener('click', () => {
+    config = {
+      geminiKey: el('geminiKey').value.trim(),
+      geminiModel: el('geminiModel').value,
+      haUrl: el('haUrl').value.trim().replace(/\/$/, ''),
+      haToken: el('haToken').value.trim(),
+      lang: el('langSel').value,
+      voiceURI: el('voiceSel').value,
+      handsFree: el('handsFreeToggle').checked,
+      wakeWord: (el('wakeWord').value.trim() || 'jarvis').toLowerCase()
+    };
+    saveConfigToStorage();
+    closeSettings();
+    if (config.haUrl && config.haToken) refreshEntities();
+    initRecognition();
+    if (config.handsFree) startHandsFree(); else stopHandsFree();
+  });
+
+  el('testHaBtn').addEventListener('click', async () => {
+    const url = el('haUrl').value.trim().replace(/\/$/, '');
+    const token = el('haToken').value.trim();
+    const res = el('testResult');
+    res.textContent = 'Testando...';
+    try{
+      const r = await fetch(url + '/api/states', { headers: { 'Authorization': 'Bearer ' + token } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      res.textContent = '✓ Conectado. ' + data.length + ' entidades encontradas.';
+      res.style.color = '#4bd68c';
+    }catch(err){
+      res.textContent = '✗ Falha: ' + err.message + ' (confira URL, token e se o HA está acessível nesta rede)';
+      res.style.color = 'var(--danger)';
+    }
+  });
+
+  // ---------- Home Assistant ----------
+  const CONTROLLABLE_DOMAINS = ['light','switch','fan','cover','climate','lock','media_player','scene','script','input_boolean','vacuum','humidifier'];
+
+  async function refreshEntities(){
+    if (!config.haUrl || !config.haToken) { setHaStatus(false); return; }
+    try{
+      const r = await fetch(config.haUrl + '/api/states', { headers: { 'Authorization': 'Bearer ' + config.haToken } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      entities = data
+        .filter(e => CONTROLLABLE_DOMAINS.includes(e.entity_id.split('.')[0]))
+        .map(e => ({
+          entity_id: e.entity_id,
+          nome: (e.attributes && e.attributes.friendly_name) || e.entity_id,
+          dominio: e.entity_id.split('.')[0],
+          estado: e.state
+        }));
+      setHaStatus(true, entities.length);
+    }catch(err){
+      setHaStatus(false);
+      console.error('Erro ao buscar entidades do HA', err);
+    }
+  }
+
+  function setHaStatus(ok, count){
+    haStatusDot.classList.toggle('ok', !!ok);
+    haStatusText.textContent = ok ? ('Home Assistant conectado · ' + count + ' dispositivos') : 'Home Assistant desconectado';
+  }
+
+  async function executeHaAction(action){
+    if (!config.haUrl || !config.haToken) throw new Error('Home Assistant não configurado');
+    const domain = action.domain || (action.entity_id ? action.entity_id.split('.')[0] : null);
+    if (!domain || !action.service) throw new Error('Ação inválida retornada pelo modelo');
+    const body = Object.assign({}, action.data || {});
+    if (action.entity_id) body.entity_id = action.entity_id;
+    const r = await fetch(config.haUrl + '/api/services/' + domain + '/' + action.service, {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + config.haToken,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HA respondeu HTTP ' + r.status);
+    return true;
+  }
+
+  // ---------- Gemini ----------
+  async function askGemini(userText){
+    if (!config.geminiKey) throw new Error('Chave da API Gemini não configurada');
+    const model = config.geminiModel || 'gemini-3.6-flash';
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
+
+    const systemInstruction = {
+      parts: [{ text:
+        'Você é Lumen, um assistente de casa inteligente que interpreta comandos de voz em português e os transforma em ações para o Home Assistant. ' +
+        'Você recebe uma lista de dispositivos disponíveis (entity_id, nome amigável, domínio, estado atual). ' +
+        'Responda SEMPRE apenas em JSON válido, sem markdown, sem texto fora do JSON, no formato exato: ' +
+        '{"reply": "frase curta e natural para falar em voz alta ao usuário em português", "actions": [{"entity_id": "dominio.nome", "domain": "dominio", "service": "turn_on|turn_off|toggle|set_temperature|open_cover|close_cover|...", "data": {}}]}. ' +
+        'Regras: use somente entity_id que existam na lista fornecida. Se o comando não corresponder a nenhum dispositivo, deixe "actions" como lista vazia e explique brevemente em "reply". ' +
+        'Se o comando não for sobre controlar dispositivos (ex: pergunta geral, conversa), responda normalmente em "reply" e deixe "actions" vazio. ' +
+        'Se o comando pedir para controlar vários dispositivos (ex: "apague todas as luzes"), inclua uma ação para cada entidade correspondente. ' +
+        'Serviços válidos por domínio: light/switch/fan/input_boolean → turn_on, turn_off, toggle; cover → open_cover, close_cover, stop_cover; lock → lock, unlock; climate → set_temperature (data: {temperature}), set_hvac_mode (data: {hvac_mode}); media_player → turn_on, turn_off, media_play, media_pause, volume_set (data: {volume_level}); scene → turn_on; script → turn_on; vacuum → start, stop, return_to_base. ' +
+        'Você recebe a data e hora atuais reais no contexto — use-as para responder perguntas do tipo "que horas são", "que dia é hoje", etc.'
+      }]
+    };
+
+    const agora = new Date();
+    const dataHoraAtual = agora.toLocaleString('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
+
+    const contents = [{
+      role: 'user',
+      parts: [{ text: 'Data e hora atuais: ' + dataHoraAtual + '\n\nDispositivos disponíveis (JSON):\n' + JSON.stringify(entities) + '\n\nComando do usuário: "' + userText + '"' }]
+    }];
+
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiKey },
+      body: JSON.stringify({
+        system_instruction: systemInstruction,
+        contents: contents,
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+      })
+    });
+
+    if (!r.ok){
+      const errBody = await r.text();
+      throw new Error('Gemini HTTP ' + r.status + ': ' + errBody.slice(0,200));
+    }
+    const data = await r.json();
+    const textOut = data.candidates && data.candidates[0] && data.candidates[0].content &&
+      data.candidates[0].content.parts && data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
+    if (!textOut) throw new Error('Resposta vazia do Gemini');
+    let parsed;
+    try{ parsed = JSON.parse(textOut); }
+    catch(e){ throw new Error('Não consegui interpretar a resposta do modelo'); }
+    return parsed;
+  }
+
+  // ---------- flow ----------
+  async function handleCommand(text){
+    if (!text || !text.trim()) return;
+    logLine('user', 'Você', text);
+    setState('thinking', 'Pensando...');
+    try{
+      const result = await askGemini(text);
+      const reply = result.reply || 'Feito.';
+      logLine('assistant', 'Lumen', reply);
+
+      if (Array.isArray(result.actions) && result.actions.length){
+        for (const action of result.actions){
+          try{
+            await executeHaAction(action);
+            logAction((action.entity_id || action.domain) + ' → ' + action.service);
+          }catch(actErr){
+            logLine('error', 'Erro', (action.entity_id || '') + ': ' + actErr.message);
+          }
+        }
+      }
+      setState('speaking', 'Falando...');
+      speak(reply, () => { setIdle(); resumeAfterSpeaking(); });
+    }catch(err){
+      logLine('error', 'Erro', err.message);
+      setState('speaking', 'Falando...');
+      speak('Desculpe, tive um problema: ' + err.message, () => { setIdle(); resumeAfterSpeaking(); });
+    }
+  }
+
+  function setIdle(){ setState('idle', 'Toque para falar'); }
+
+  function setState(s, label){
+    stage.setAttribute('data-state', s);
+    stateLabel.textContent = label;
+    stateLabel.classList.toggle('active', s !== 'idle');
+  }
+
+  function nowTs(){
+    const d = new Date();
+    return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute:'2-digit', second:'2-digit' });
+  }
+
+  function logLine(kind, tag, text){
+    const empty = logBox.querySelector('.log-empty');
+    if (empty) empty.remove();
+    const div = document.createElement('div');
+    div.className = 'log-line ' + kind;
+    div.innerHTML = '<span class="ts">' + nowTs() + '</span><span class="tag">' + tag + ':</span>' + escapeHtml(text);
+    logBox.appendChild(div);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  function logAction(text){
+    const div = document.createElement('div');
+    div.className = 'log-line action';
+    div.textContent = '↳ ' + text;
+    logBox.appendChild(div);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // ---------- speech synthesis ----------
+  function speak(text, onEnd){
+    if (!('speechSynthesis' in window)){ if (onEnd) onEnd(); return; }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = config.lang || 'pt-BR';
+    if (config.voiceURI){
+      const v = availableVoices.find(v => v.voiceURI === config.voiceURI);
+      if (v) utter.voice = v;
+    }
+    utter.onend = () => { if (onEnd) onEnd(); };
+    utter.onerror = () => { if (onEnd) onEnd(); };
+    window.speechSynthesis.speak(utter);
+  }
+
+  function loadVoices(){
+    availableVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    const sel = el('voiceSel');
+    const current = config.voiceURI || '';
+    sel.innerHTML = '<option value="">(voz padrão do navegador)</option>';
+    availableVoices.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      opt.textContent = v.name + ' (' + v.lang + ')';
+      sel.appendChild(opt);
+    });
+    sel.value = current;
+  }
+  if ('speechSynthesis' in window){
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  // ---------- speech recognition ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let handsFreeActive = false;
+  let suppressRestart = false;
+  let awaitingCommand = false;
+  let awaitingTimer = null;
+
+  function normalize(s){
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  }
+
+  function buildRecognition(continuousMode){
+    const r = new SR();
+    r.lang = config.lang || 'pt-BR';
+    r.continuous = continuousMode;
+    r.interimResults = continuousMode;
+    r.maxAlternatives = 1;
+    return r;
+  }
+
+  function initRecognition(){
+    if (!SR){
+      logLine('error', 'Aviso', 'Este navegador não suporta reconhecimento de voz. Use Chrome ou Edge, ou digite comandos no campo de texto abaixo.');
+    }
+  }
+
+  // ---- clique manual (uma única fala por vez) ----
+  function startManualListen(){
+    if (!SR){ el('typeInput').focus(); return; }
+    if (recognizing) return;
+    stopHandsFree();
+    const r = buildRecognition(false);
+    recognition = r;
+    r.onstart = () => { recognizing = true; setState('listening', 'Ouvindo...'); };
+    r.onend = () => {
+      recognizing = false;
+      if (stage.getAttribute('data-state') === 'listening') setIdle();
+    };
+    r.onerror = (e) => {
+      recognizing = false;
+      if (e.error !== 'no-speech' && e.error !== 'aborted') logLine('error', 'Erro de voz', e.error);
+      setIdle();
+    };
+    r.onresult = (e) => { handleCommand(e.results[0][0].transcript); };
+    try{ r.start(); }catch(e){ /* já iniciado */ }
+  }
+
+  // ---- modo mãos-livres (sempre ouvindo, aguardando palavra de ativação) ----
+  function startHandsFree(){
+    if (!SR || handsFreeActive) return;
+    handsFreeActive = true;
+    launchHandsFreeRecognition();
+  }
+
+  function launchHandsFreeRecognition(){
+    if (!handsFreeActive) return;
+    const r = buildRecognition(true);
+    recognition = r;
+    r.onstart = () => {
+      recognizing = true;
+      if (!awaitingCommand) setState('passive', 'Modo mãos-livres — diga "' + (config.wakeWord || 'jarvis') + '"');
+    };
+    r.onend = () => {
+      recognizing = false;
+      if (handsFreeActive && !suppressRestart){ try{ launchHandsFreeRecognition(); }catch(e){} }
+    };
+    r.onerror = (e) => {
+      recognizing = false;
+      if (e.error !== 'no-speech' && e.error !== 'aborted' && e.error !== 'network'){
+        logLine('error', 'Erro de voz', e.error);
+      }
+    };
+    r.onresult = (e) => {
+      let finalTranscript = '';
+      for (let i = e.resultIndex; i < e.results.length; i++){
+        if (e.results[i].isFinal) finalTranscript += e.results[i][0].transcript + ' ';
+      }
+      finalTranscript = finalTranscript.trim();
+      if (!finalTranscript) return;
+
+      if (awaitingCommand){
+        clearTimeout(awaitingTimer);
+        awaitingCommand = false;
+        processHandsFreeCommand(finalTranscript);
+        return;
+      }
+
+      const wake = normalize(config.wakeWord || 'jarvis');
+      const norm = normalize(finalTranscript);
+      if (norm.indexOf(wake) === -1) return; // ignora fala sem a palavra de ativação
+
+      const words = finalTranscript.split(/\s+/);
+      const wakeWordCount = (config.wakeWord || 'jarvis').trim().split(/\s+/).length;
+      let cutIndex = -1;
+      for (let i = 0; i <= words.length - wakeWordCount; i++){
+        if (normalize(words.slice(i, i + wakeWordCount).join(' ')) === wake){ cutIndex = i + wakeWordCount; break; }
+      }
+      const rest = cutIndex >= 0 ? words.slice(cutIndex).join(' ').trim() : '';
+
+      if (rest){
+        processHandsFreeCommand(rest);
+      } else {
+        awaitingCommand = true;
+        setState('listening', 'Pode falar...');
+        awaitingTimer = setTimeout(() => {
+          awaitingCommand = false;
+          if (handsFreeActive) setState('passive', 'Modo mãos-livres — diga "' + (config.wakeWord || 'jarvis') + '"');
+        }, 6000);
+      }
+    };
+    try{ r.start(); }catch(e){ /* já iniciado */ }
+  }
+
+  function processHandsFreeCommand(text){
+    suppressRestart = true;
+    if (recognition){ try{ recognition.stop(); }catch(e){} }
+    handleCommand(text);
+  }
+
+  function stopHandsFree(){
+    handsFreeActive = false;
+    suppressRestart = true;
+    awaitingCommand = false;
+    clearTimeout(awaitingTimer);
+    if (recognition){ try{ recognition.stop(); }catch(e){} }
+  }
+
+  function resumeAfterSpeaking(){
+    suppressRestart = false;
+    if (config.handsFree){
+      handsFreeActive = true;
+      if (!recognizing) launchHandsFreeRecognition();
+    }
+  }
+
+  initRecognition();
+
+  micBtn.addEventListener('click', () => {
+    if (!SR){ el('typeInput').focus(); return; }
+    if (recognizing){ recognition.stop(); return; }
+    if (config.handsFree){
+      if (handsFreeActive){ stopHandsFree(); setState('idle', 'Modo mãos-livres pausado — toque para reativar'); }
+      else { startHandsFree(); }
+      return;
+    }
+    startManualListen();
+  });
+
+  el('typeSend').addEventListener('click', () => {
+    const v = el('typeInput').value;
+    el('typeInput').value = '';
+    handleCommand(v);
+  });
+  el('typeInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter'){
+      const v = el('typeInput').value;
+      el('typeInput').value = '';
+      handleCommand(v);
+    }
+  });
+
+  // ---------- boot ----------
+  if (!config.geminiKey || !config.haUrl){
+    setTimeout(openSettings, 400);
+  } else {
+    refreshEntities();
+  }
+  // Nota: navegadores bloqueiam silenciosamente a ativação automática do microfone
+  // sem um toque do usuário. Por isso o modo mãos-livres não liga sozinho ao carregar
+  // a página — é preciso um toque no microfone por sessão para ativá-lo.
+  if (config.handsFree){
+    setState('idle', 'Modo mãos-livres pronto — toque no microfone para começar a ouvir');
+  }
+
+  if ('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
